@@ -1,0 +1,716 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create project files
+        run: |
+          mkdir -p "app"
+          cat > 'app/build.gradle.kts' <<'END_OF_FILE_0'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.eshan.automsg"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.eshan.automsg"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              buildTypes {
+                  release { isMinifyEnabled = false }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          END_OF_FILE_0
+          mkdir -p "app/src/main"
+          cat > 'app/src/main/AndroidManifest.xml' <<'END_OF_FILE_1'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+              <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+              <queries>
+                  <package android:name="com.imo.android.imoim" />
+                  <package android:name="com.imo.android.imous" />
+                  <package android:name="com.imo.android.imoimbeta" />
+              </queries>
+
+              <application
+                  android:label="@string/app_name"
+                  android:icon="@android:drawable/sym_action_chat"
+                  android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+                  android:allowBackup="true">
+
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <receiver android:name=".AlarmReceiver" android:exported="false" />
+
+                  <receiver android:name=".BootReceiver" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      </intent-filter>
+                  </receiver>
+
+                  <service
+                      android:name=".ImoService"
+                      android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_config" />
+                  </service>
+              </application>
+          </manifest>
+          END_OF_FILE_1
+          mkdir -p "app/src/main/java/com/eshan/automsg"
+          cat > 'app/src/main/java/com/eshan/automsg/ImoService.kt' <<'END_OF_FILE_2'
+          package com.eshan.automsg
+
+          import android.accessibilityservice.AccessibilityService
+          import android.app.KeyguardManager
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.os.PowerManager
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityNodeInfo
+
+          /**
+           * Opens IMO, finds the chat by contact name, types the message and presses Send.
+           * Runs as a small step machine, checking the screen every ~0.9 s.
+           */
+          class ImoService : AccessibilityService() {
+
+              companion object {
+                  var instance: ImoService? = null
+                  val IMO_PKGS = listOf("com.imo.android.imoim", "com.imo.android.imous", "com.imo.android.imoimbeta")
+                  private const val MAX_TICKS = 50
+              }
+
+              private val h = Handler(Looper.getMainLooper())
+              private var running = false
+              private var step = 0
+              private var ticks = 0
+              private var stepTicks = 0
+              private var contact = ""
+              private var msgIndex = 0
+              private var message = ""
+
+              private val unlockReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(c: Context, i: Intent) {
+                      if (Prefs.isPending(c) && !running) h.postDelayed({ tryStart() }, 1500)
+                  }
+              }
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  instance = this
+                  val f = IntentFilter(Intent.ACTION_USER_PRESENT)
+                  if (Build.VERSION.SDK_INT >= 33) registerReceiver(unlockReceiver, f, Context.RECEIVER_NOT_EXPORTED)
+                  else registerReceiver(unlockReceiver, f)
+              }
+
+              override fun onDestroy() {
+                  instance = null
+                  try { unregisterReceiver(unlockReceiver) } catch (_: Exception) {}
+                  super.onDestroy()
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+              override fun onInterrupt() {}
+
+              private fun isLocked(): Boolean {
+                  val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                  val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                  return km.isKeyguardLocked || !pm.isInteractive
+              }
+
+              fun tryStart() {
+                  if (running) return
+                  if (isLocked()) {
+                      Prefs.setStatus(this, "ফোন লক ছিল — আনলক করলেই মেসেজ চলে যাবে")
+                      return
+                  }
+                  contact = (Prefs.p(this).getString(Prefs.CONTACT, "") ?: "").trim()
+                  val pick = Prefs.pickMessage(this)
+                  if (contact.isEmpty() || pick == null) {
+                      finish(false, "নাম বা মেসেজ খালি")
+                      return
+                  }
+                  msgIndex = pick.first
+                  message = pick.second
+                  if (!launchImo()) {
+                      finish(false, "ফোনে IMO পাওয়া যায়নি")
+                      return
+                  }
+                  running = true
+                  step = 0
+                  ticks = 0
+                  stepTicks = 0
+                  h.postDelayed(tick, 2500)
+              }
+
+              private fun launchImo(): Boolean {
+                  for (pkg in IMO_PKGS) {
+                      val i = packageManager.getLaunchIntentForPackage(pkg) ?: continue
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                      startActivity(i)
+                      return true
+                  }
+                  return false
+              }
+
+              private val tick = object : Runnable {
+                  override fun run() {
+                      if (!running) return
+                      ticks++
+                      stepTicks++
+                      if (ticks > MAX_TICKS) {
+                          val why = if (step == 0) "IMO-তে \"$contact\" নামটা খুঁজে পাওয়া যায়নি" else "সেন্ড বাটন পাওয়া যায়নি"
+                          finish(false, why)
+                          return
+                      }
+                      val root = rootInActiveWindow
+                      val pkg = root?.packageName?.toString()
+                      if (root == null || pkg == null || !IMO_PKGS.contains(pkg)) {
+                          if (ticks % 10 == 0) launchImo()
+                          h.postDelayed(this, 900)
+                          return
+                      }
+                      when (step) {
+                          0 -> {   // home screen: open her chat
+                              val name = findContact(root)
+                              val edit = findEdit(root)
+                              when {
+                                  name != null && edit != null -> next(1)          // already inside her chat
+                                  name != null -> if (clickNode(name)) next(1)
+                                  edit != null -> performGlobalAction(GLOBAL_ACTION_BACK)  // inside someone else's chat
+                              }
+                          }
+                          1 -> {   // chat screen: type the message
+                              val edit = findEdit(root)
+                              if (edit != null && findContact(root) != null) {
+                                  val args = Bundle()
+                                  args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, message)
+                                  edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                                  if (edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) next(2)
+                              } else if (stepTicks > 8) {
+                                  next(0)   // wrong screen, start over
+                              }
+                          }
+                          2 -> {   // press send
+                              val send = findSend(root)
+                              if (send != null && clickNode(send)) {
+                                  next(3)
+                              } else if (stepTicks > 4 && Build.VERSION.SDK_INT >= 30) {
+                                  val edit = findEdit(root)
+                                  if (edit != null &&
+                                      edit.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                                  ) next(3)
+                              }
+                          }
+                          3 -> {   // confirm the box is empty again
+                              val edit = findEdit(root)
+                              val txt = edit?.text?.toString() ?: ""
+                              if (!txt.contains(message.take(8))) {
+                                  finish(true, "পাঠানো হয়েছে: $message")
+                                  return
+                              } else if (stepTicks > 4) {
+                                  next(2)
+                              }
+                          }
+                      }
+                      h.postDelayed(this, 900)
+                  }
+              }
+
+              private fun next(s: Int) {
+                  step = s
+                  stepTicks = 0
+              }
+
+              private fun finish(ok: Boolean, text: String) {
+                  running = false
+                  h.removeCallbacks(tick)
+                  Prefs.setPending(this, false)
+                  Prefs.setStatus(this, if (ok) text else "ব্যর্থ — $text")
+                  if (ok) {
+                      Prefs.p(this).edit().putInt(Prefs.LAST_INDEX, msgIndex).apply()
+                      h.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 1200)
+                  }
+              }
+
+              // ---------- screen helpers ----------
+
+              private fun allNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+                  val out = ArrayList<AccessibilityNodeInfo>()
+                  val stack = ArrayDeque<AccessibilityNodeInfo>()
+                  stack.addLast(root)
+                  while (stack.isNotEmpty() && out.size < 3000) {
+                      val n = stack.removeLast()
+                      out.add(n)
+                      for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+                  }
+                  return out
+              }
+
+              private fun findEdit(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+                  allNodes(root).firstOrNull { it.className?.toString() == "android.widget.EditText" && it.isVisibleToUser }
+
+              private fun findContact(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+                  val found = root.findAccessibilityNodeInfosByText(contact)
+                      .filter { it.className?.toString() != "android.widget.EditText" && it.isVisibleToUser }
+                  return found.firstOrNull { it.text?.toString()?.trim() == contact }
+                      ?: found.firstOrNull { it.text?.toString()?.trim()?.startsWith(contact) == true }
+              }
+
+              private fun findSend(root: AccessibilityNodeInfo): AccessibilityNodeInfo? =
+                  allNodes(root).firstOrNull { n ->
+                      if (!n.isVisibleToUser || n.className?.toString() == "android.widget.EditText") return@firstOrNull false
+                      val id = n.viewIdResourceName?.lowercase() ?: ""
+                      val desc = n.contentDescription?.toString()?.lowercase() ?: ""
+                      id.contains("send") || desc.contains("send") || desc.contains("পাঠা")
+                  }
+
+              private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+                  var n: AccessibilityNodeInfo? = node
+                  while (n != null && !n.isClickable) n = n.parent
+                  return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+              }
+          }
+          END_OF_FILE_2
+          mkdir -p "app/src/main/java/com/eshan/automsg"
+          cat > 'app/src/main/java/com/eshan/automsg/MainActivity.kt' <<'END_OF_FILE_3'
+          package com.eshan.automsg
+
+          import android.app.Activity
+          import android.app.TimePickerDialog
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.PowerManager
+          import android.provider.Settings
+          import android.text.InputType
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.Switch
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+
+              private lateinit var status: TextView
+              private lateinit var contact: EditText
+              private lateinit var messages: EditText
+              private lateinit var timeBtn: Button
+              private lateinit var enable: Switch
+              private lateinit var last: TextView
+              private var hour = 13
+              private var minute = 0
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val p = Prefs.p(this)
+                  hour = p.getInt(Prefs.HOUR, 13)
+                  minute = p.getInt(Prefs.MINUTE, 0)
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(18), dp(18), dp(18), dp(40))
+                  }
+                  root.addView(text("অটো মেসেজ", 26f, true))
+                  root.addView(text("প্রতিদিন আপনার ঠিক করা সময়ে IMO-তে নিজে নিজে মেসেজ চলে যাবে।", 15f, false))
+
+                  status = text("", 16f, true)
+                  root.addView(status, lp(14))
+                  root.addView(button("১. অ্যাক্সেসিবিলিটি চালু করুন") {
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                  }, lp(8))
+                  root.addView(button("২. ব্যাটারি বাধা বন্ধ করুন") { askBattery() }, lp(6))
+
+                  root.addView(label("IMO-তে যে নামে সেভ করা আছে (হুবহু লিখুন)"))
+                  contact = EditText(this).apply {
+                      setText(p.getString(Prefs.CONTACT, ""))
+                      hint = "যেমন: আমার বউ"
+                      setSingleLine()
+                  }
+                  root.addView(contact)
+
+                  root.addView(label("মেসেজগুলো — প্রতি লাইনে একটা, প্রতিদিন যেকোনো একটা যাবে"))
+                  messages = EditText(this).apply {
+                      setText(p.getString(Prefs.MESSAGES, Prefs.DEFAULT_MESSAGES))
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                      minLines = 5
+                      gravity = Gravity.TOP or Gravity.START
+                  }
+                  root.addView(messages)
+
+                  root.addView(label("প্রতিদিন কখন যাবে"))
+                  timeBtn = button(Prefs.banglaTime(hour, minute)) {
+                      TimePickerDialog(this, { _, h, m ->
+                          hour = h
+                          minute = m
+                          timeBtn.text = Prefs.banglaTime(h, m)
+                      }, hour, minute, false).show()
+                  }
+                  root.addView(timeBtn)
+
+                  enable = Switch(this).apply {
+                      text = "অটো মেসেজ চালু"
+                      textSize = 18f
+                      isChecked = p.getBoolean(Prefs.ENABLED, false)
+                  }
+                  root.addView(enable, lp(16))
+
+                  root.addView(button("সেভ করুন") { save(true) }, lp(16))
+                  root.addView(button("এখনই একটা পাঠিয়ে পরীক্ষা করুন") { if (save(false)) test() }, lp(6))
+
+                  root.addView(label("সর্বশেষ অবস্থা"))
+                  last = text("", 15f, false)
+                  root.addView(last)
+
+                  setContentView(ScrollView(this).apply { addView(root) })
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  refresh()
+              }
+
+              private fun refresh() {
+                  if (accessibilityOn()) {
+                      status.text = "✅ অ্যাক্সেসিবিলিটি চালু আছে"
+                      status.setTextColor(Color.parseColor("#1B7F3B"))
+                  } else {
+                      status.text = "⚠️ অ্যাক্সেসিবিলিটি বন্ধ — নিচের ১ নম্বর বাটনে চাপুন"
+                      status.setTextColor(Color.parseColor("#B3261E"))
+                  }
+                  last.text = Prefs.p(this).getString(Prefs.STATUS, "এখনো কোনো মেসেজ যায়নি")
+              }
+
+              private fun save(showToast: Boolean): Boolean {
+                  val name = contact.text.toString().trim()
+                  val msgs = messages.text.toString().trim()
+                  if (name.isEmpty()) { toast("IMO-তে যে নামে সেভ করা, সেটা লিখুন"); return false }
+                  if (msgs.isEmpty()) { toast("অন্তত একটা মেসেজ লিখুন"); return false }
+                  Prefs.p(this).edit()
+                      .putString(Prefs.CONTACT, name)
+                      .putString(Prefs.MESSAGES, msgs)
+                      .putInt(Prefs.HOUR, hour)
+                      .putInt(Prefs.MINUTE, minute)
+                      .putBoolean(Prefs.ENABLED, enable.isChecked)
+                      .apply()
+                  Scheduler.schedule(this)
+                  if (showToast) {
+                      when {
+                          !enable.isChecked -> toast("সেভ হয়েছে। অটো মেসেজ বন্ধ আছে।")
+                          !accessibilityOn() -> toast("সেভ হয়েছে, কিন্তু আগে অ্যাক্সেসিবিলিটি চালু করুন")
+                          else -> toast("সেভ হয়েছে! প্রতিদিন ${Prefs.banglaTime(hour, minute)}-তে মেসেজ যাবে")
+                      }
+                  }
+                  return true
+              }
+
+              private fun test() {
+                  if (!accessibilityOn() || ImoService.instance == null) {
+                      toast("আগে অ্যাক্সেসিবিলিটি চালু করুন")
+                      return
+                  }
+                  toast("IMO খুলছে… ফোন ধরবেন না")
+                  Scheduler.trigger(this)
+              }
+
+              private fun accessibilityOn(): Boolean {
+                  val s = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+                  return s.contains(packageName + "/")
+              }
+
+              private fun askBattery() {
+                  val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                  if (Build.VERSION.SDK_INT >= 23 && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                      try {
+                          startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + packageName)))
+                      } catch (e: Exception) {
+                          startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                      }
+                  } else {
+                      toast("ঠিক আছে, ব্যাটারি বাধা আগেই বন্ধ")
+                  }
+              }
+
+              // ---------- tiny UI helpers ----------
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun lp(top: Int) = LinearLayout.LayoutParams(
+                  LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+              ).apply { topMargin = dp(top) }
+
+              private fun text(s: String, size: Float, bold: Boolean) = TextView(this).apply {
+                  text = s
+                  textSize = size
+                  if (bold) setTypeface(typeface, Typeface.BOLD)
+                  setPadding(0, dp(4), 0, dp(4))
+              }
+
+              private fun label(s: String) = text(s, 14f, true).apply {
+                  setPadding(0, dp(18), 0, dp(2))
+                  setTextColor(Color.parseColor("#555555"))
+              }
+
+              private fun button(s: String, onClick: (View) -> Unit) = Button(this).apply {
+                  text = s
+                  textSize = 16f
+                  setOnClickListener(onClick)
+              }
+
+              private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+          }
+          END_OF_FILE_3
+          mkdir -p "app/src/main/java/com/eshan/automsg"
+          cat > 'app/src/main/java/com/eshan/automsg/Prefs.kt' <<'END_OF_FILE_4'
+          package com.eshan.automsg
+
+          import android.content.Context
+          import android.content.SharedPreferences
+          import java.util.Calendar
+          import kotlin.random.Random
+
+          object Prefs {
+              const val ENABLED = "enabled"
+              const val CONTACT = "contact"
+              const val MESSAGES = "messages"
+              const val HOUR = "hour"
+              const val MINUTE = "minute"
+              const val PENDING_UNTIL = "pending_until"
+              const val LAST_INDEX = "last_index"
+              const val STATUS = "status"
+
+              const val DEFAULT_MESSAGES = "খেয়েছো? নিজের খেয়াল রেখো ❤️\n" +
+                  "কাজের ফাঁকে তোমার কথা মনে পড়লো 😊\n" +
+                  "কী করছো এখন? মনে পড়ছে তোমাকে\n" +
+                  "সাবধানে থেকো, আমি তোমাকে অনেক ভালোবাসি ❤️\n" +
+                  "পানি খেয়েছো তো? একটু বিশ্রাম নিও"
+
+              fun p(c: Context): SharedPreferences = c.getSharedPreferences("auto_msg", Context.MODE_PRIVATE)
+
+              fun isPending(c: Context): Boolean = p(c).getLong(PENDING_UNTIL, 0L) > System.currentTimeMillis()
+
+              fun setPending(c: Context, on: Boolean) {
+                  val until = if (on) System.currentTimeMillis() + 6 * 60 * 60 * 1000L else 0L
+                  p(c).edit().putLong(PENDING_UNTIL, until).apply()
+              }
+
+              fun setStatus(c: Context, s: String) {
+                  val cal = Calendar.getInstance()
+                  val stamp = bn("%02d/%02d".format(cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1)) +
+                      " " + banglaTime(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+                  p(c).edit().putString(STATUS, "$stamp — $s").apply()
+              }
+
+              fun messageList(c: Context): List<String> =
+                  (p(c).getString(MESSAGES, DEFAULT_MESSAGES) ?: "")
+                      .lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+              /** Picks a random message, never the same as last time (if there is more than one). */
+              fun pickMessage(c: Context): Pair<Int, String>? {
+                  val list = messageList(c)
+                  if (list.isEmpty()) return null
+                  if (list.size == 1) return 0 to list[0]
+                  val last = p(c).getInt(LAST_INDEX, -1)
+                  var i: Int
+                  do { i = Random.nextInt(list.size) } while (i == last)
+                  return i to list[i]
+              }
+
+              fun bn(s: String): String {
+                  val d = "০১২৩৪৫৬৭৮৯"
+                  return s.map { if (it in '0'..'9') d[it - '0'] else it }.joinToString("")
+              }
+
+              fun banglaTime(h: Int, m: Int): String {
+                  val part = when (h) {
+                      in 4..5 -> "ভোর"
+                      in 6..11 -> "সকাল"
+                      in 12..14 -> "দুপুর"
+                      in 15..17 -> "বিকাল"
+                      in 18..19 -> "সন্ধ্যা"
+                      else -> "রাত"
+                  }
+                  val h12 = if (h % 12 == 0) 12 else h % 12
+                  return "$part " + bn("$h12:" + "%02d".format(m))
+              }
+          }
+          END_OF_FILE_4
+          mkdir -p "app/src/main/java/com/eshan/automsg"
+          cat > 'app/src/main/java/com/eshan/automsg/Scheduler.kt' <<'END_OF_FILE_5'
+          package com.eshan.automsg
+
+          import android.app.AlarmManager
+          import android.app.PendingIntent
+          import android.content.BroadcastReceiver
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+          import java.util.Calendar
+
+          object Scheduler {
+
+              private fun alarmIntent(c: Context): PendingIntent =
+                  PendingIntent.getBroadcast(
+                      c, 1, Intent(c, AlarmReceiver::class.java),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+
+              /** Sets (or cancels) the next daily alarm. */
+              fun schedule(c: Context) {
+                  val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                  val pi = alarmIntent(c)
+                  am.cancel(pi)
+                  val p = Prefs.p(c)
+                  if (!p.getBoolean(Prefs.ENABLED, false)) return
+
+                  val cal = Calendar.getInstance().apply {
+                      set(Calendar.HOUR_OF_DAY, p.getInt(Prefs.HOUR, 13))
+                      set(Calendar.MINUTE, p.getInt(Prefs.MINUTE, 0))
+                      set(Calendar.SECOND, 0)
+                      set(Calendar.MILLISECOND, 0)
+                      if (timeInMillis <= System.currentTimeMillis() + 60_000L) add(Calendar.DAY_OF_YEAR, 1)
+                  }
+                  val t = cal.timeInMillis
+                  if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+                  } else {
+                      am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+                  }
+              }
+
+              /** Marks a message as due and asks the accessibility service to send it. */
+              fun trigger(c: Context) {
+                  Prefs.setPending(c, true)
+                  val svc = ImoService.instance
+                  if (svc == null) {
+                      Prefs.setStatus(c, "পাঠানো যায়নি — অ্যাক্সেসিবিলিটি বন্ধ আছে")
+                      Prefs.setPending(c, false)
+                      return
+                  }
+                  svc.tryStart()
+              }
+          }
+
+          class AlarmReceiver : BroadcastReceiver() {
+              override fun onReceive(c: Context, i: Intent) {
+                  Scheduler.schedule(c)   // set tomorrow's alarm
+                  Scheduler.trigger(c)    // send today's message
+              }
+          }
+
+          class BootReceiver : BroadcastReceiver() {
+              override fun onReceive(c: Context, i: Intent) {
+                  Scheduler.schedule(c)
+              }
+          }
+          END_OF_FILE_5
+          mkdir -p "app/src/main/res/values"
+          cat > 'app/src/main/res/values/strings.xml' <<'END_OF_FILE_6'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">অটো মেসেজ</string>
+              <string name="acc_desc">নির্ধারিত সময়ে IMO খুলে আপনার লেখা মেসেজ নিজে নিজে পাঠিয়ে দেয়। এটা শুধু IMO-তে কাজ করে, অন্য কিছু পড়ে না বা কোথাও পাঠায় না।</string>
+          </resources>
+          END_OF_FILE_6
+          mkdir -p "app/src/main/res/xml"
+          cat > 'app/src/main/res/xml/accessibility_config.xml' <<'END_OF_FILE_7'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
+              android:canRetrieveWindowContent="true"
+              android:canPerformGestures="false"
+              android:notificationTimeout="300"
+              android:description="@string/acc_desc" />
+          END_OF_FILE_7
+          mkdir -p "."
+          cat > 'build.gradle.kts' <<'END_OF_FILE_8'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          END_OF_FILE_8
+          mkdir -p "."
+          cat > 'gradle.properties' <<'END_OF_FILE_9'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          kotlin.code.style=official
+          END_OF_FILE_9
+          mkdir -p "."
+          cat > 'settings.gradle.kts' <<'END_OF_FILE_10'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "AutoMsg"
+          include(":app")
+          END_OF_FILE_10
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoMsg-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
