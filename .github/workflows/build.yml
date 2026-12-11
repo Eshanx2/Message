@@ -11,7 +11,56 @@ jobs:
       - name: Create project files
         run: |
           mkdir -p "app"
-          cat > 'app/build.gradle.kts' <<'END_OF_FILE_0'
+          base64 -d > 'app/automsg.jks' <<'END_OF_FILE_0'
+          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
+          END_OF_FILE_0
+          mkdir -p "app"
+          cat > 'app/build.gradle.kts' <<'END_OF_FILE_1'
           plugins {
               id("com.android.application")
               id("org.jetbrains.kotlin.android")
@@ -24,10 +73,19 @@ jobs:
                   applicationId = "com.eshan.automsg"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
+                  versionCode = 2
+                  versionName = "1.1"
+              }
+              signingConfigs {
+                  create("fixed") {
+                      storeFile = file("automsg.jks")
+                      storePassword = "automsg123"
+                      keyAlias = "automsg"
+                      keyPassword = "automsg123"
+                  }
               }
               buildTypes {
+                  getByName("debug") { signingConfig = signingConfigs.getByName("fixed") }
                   release { isMinifyEnabled = false }
               }
               compileOptions {
@@ -36,9 +94,9 @@ jobs:
               }
               kotlinOptions { jvmTarget = "17" }
           }
-          END_OF_FILE_0
+          END_OF_FILE_1
           mkdir -p "app/src/main"
-          cat > 'app/src/main/AndroidManifest.xml' <<'END_OF_FILE_1'
+          cat > 'app/src/main/AndroidManifest.xml' <<'END_OF_FILE_2'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -90,9 +148,9 @@ jobs:
                   </service>
               </application>
           </manifest>
-          END_OF_FILE_1
+          END_OF_FILE_2
           mkdir -p "app/src/main/java/com/eshan/automsg"
-          cat > 'app/src/main/java/com/eshan/automsg/ImoService.kt' <<'END_OF_FILE_2'
+          cat > 'app/src/main/java/com/eshan/automsg/ImoService.kt' <<'END_OF_FILE_3'
           package com.eshan.automsg
 
           import android.accessibilityservice.AccessibilityService
@@ -312,9 +370,9 @@ jobs:
                   return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
               }
           }
-          END_OF_FILE_2
+          END_OF_FILE_3
           mkdir -p "app/src/main/java/com/eshan/automsg"
-          cat > 'app/src/main/java/com/eshan/automsg/MainActivity.kt' <<'END_OF_FILE_3'
+          cat > 'app/src/main/java/com/eshan/automsg/MainActivity.kt' <<'END_OF_FILE_4'
           package com.eshan.automsg
 
           import android.app.Activity
@@ -347,6 +405,7 @@ jobs:
               private lateinit var timeBtn: Button
               private lateinit var enable: Switch
               private lateinit var last: TextView
+              private lateinit var nextInfo: TextView
               private var hour = 13
               private var minute = 0
 
@@ -404,6 +463,10 @@ jobs:
                   }
                   root.addView(enable, lp(16))
 
+                  nextInfo = text("", 16f, true)
+                  nextInfo.setTextColor(Color.parseColor("#0B5FA5"))
+                  root.addView(nextInfo, lp(10))
+
                   root.addView(button("সেভ করুন") { save(true) }, lp(16))
                   root.addView(button("এখনই একটা পাঠিয়ে পরীক্ষা করুন") { if (save(false)) test() }, lp(6))
 
@@ -428,6 +491,7 @@ jobs:
                       status.setTextColor(Color.parseColor("#B3261E"))
                   }
                   last.text = Prefs.p(this).getString(Prefs.STATUS, "এখনো কোনো মেসেজ যায়নি")
+                  nextInfo.text = Prefs.nextText(this)
               }
 
               private fun save(showToast: Boolean): Boolean {
@@ -443,11 +507,12 @@ jobs:
                       .putBoolean(Prefs.ENABLED, enable.isChecked)
                       .apply()
                   Scheduler.schedule(this)
+                  nextInfo.text = Prefs.nextText(this)
                   if (showToast) {
                       when {
                           !enable.isChecked -> toast("সেভ হয়েছে। অটো মেসেজ বন্ধ আছে।")
                           !accessibilityOn() -> toast("সেভ হয়েছে, কিন্তু আগে অ্যাক্সেসিবিলিটি চালু করুন")
-                          else -> toast("সেভ হয়েছে! প্রতিদিন ${Prefs.banglaTime(hour, minute)}-তে মেসেজ যাবে")
+                          else -> toast("সেভ হয়েছে! " + Prefs.nextText(this))
                       }
                   }
                   return true
@@ -508,9 +573,9 @@ jobs:
 
               private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
           }
-          END_OF_FILE_3
+          END_OF_FILE_4
           mkdir -p "app/src/main/java/com/eshan/automsg"
-          cat > 'app/src/main/java/com/eshan/automsg/Prefs.kt' <<'END_OF_FILE_4'
+          cat > 'app/src/main/java/com/eshan/automsg/Prefs.kt' <<'END_OF_FILE_5'
           package com.eshan.automsg
 
           import android.content.Context
@@ -527,6 +592,7 @@ jobs:
               const val PENDING_UNTIL = "pending_until"
               const val LAST_INDEX = "last_index"
               const val STATUS = "status"
+              const val NEXT_AT = "next_at"
 
               const val DEFAULT_MESSAGES = "খেয়েছো? নিজের খেয়াল রেখো ❤️\n" +
                   "কাজের ফাঁকে তোমার কথা মনে পড়লো 😊\n" +
@@ -565,6 +631,15 @@ jobs:
                   return i to list[i]
               }
 
+              fun nextText(c: Context): String {
+                  val t = p(c).getLong(NEXT_AT, 0L)
+                  if (t <= 0L) return "অটো মেসেজ বন্ধ আছে"
+                  val now = Calendar.getInstance()
+                  val cal = Calendar.getInstance().apply { timeInMillis = t }
+                  val day = if (cal.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)) "আজ" else "আগামীকাল"
+                  return "পরের মেসেজ: $day " + banglaTime(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+              }
+
               fun bn(s: String): String {
                   val d = "০১২৩৪৫৬৭৮৯"
                   return s.map { if (it in '0'..'9') d[it - '0'] else it }.joinToString("")
@@ -583,9 +658,9 @@ jobs:
                   return "$part " + bn("$h12:" + "%02d".format(m))
               }
           }
-          END_OF_FILE_4
+          END_OF_FILE_5
           mkdir -p "app/src/main/java/com/eshan/automsg"
-          cat > 'app/src/main/java/com/eshan/automsg/Scheduler.kt' <<'END_OF_FILE_5'
+          cat > 'app/src/main/java/com/eshan/automsg/Scheduler.kt' <<'END_OF_FILE_6'
           package com.eshan.automsg
 
           import android.app.AlarmManager
@@ -593,7 +668,6 @@ jobs:
           import android.content.BroadcastReceiver
           import android.content.Context
           import android.content.Intent
-          import android.os.Build
           import java.util.Calendar
 
           object Scheduler {
@@ -604,27 +678,35 @@ jobs:
                       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                   )
 
-              /** Sets (or cancels) the next daily alarm. */
+              /** Sets (or cancels) the next daily alarm. Uses an alarm-clock alarm, which Samsung/Doze never delay. */
               fun schedule(c: Context) {
                   val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                   val pi = alarmIntent(c)
                   am.cancel(pi)
                   val p = Prefs.p(c)
-                  if (!p.getBoolean(Prefs.ENABLED, false)) return
+                  if (!p.getBoolean(Prefs.ENABLED, false)) {
+                      p.edit().putLong(Prefs.NEXT_AT, 0L).apply()
+                      return
+                  }
 
                   val cal = Calendar.getInstance().apply {
                       set(Calendar.HOUR_OF_DAY, p.getInt(Prefs.HOUR, 13))
                       set(Calendar.MINUTE, p.getInt(Prefs.MINUTE, 0))
                       set(Calendar.SECOND, 0)
                       set(Calendar.MILLISECOND, 0)
-                      if (timeInMillis <= System.currentTimeMillis() + 60_000L) add(Calendar.DAY_OF_YEAR, 1)
+                      if (timeInMillis <= System.currentTimeMillis() + 5_000L) add(Calendar.DAY_OF_YEAR, 1)
                   }
                   val t = cal.timeInMillis
-                  if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
+                  val show = PendingIntent.getActivity(
+                      c, 2, Intent(c, MainActivity::class.java),
+                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                  )
+                  try {
+                      am.setAlarmClock(AlarmManager.AlarmClockInfo(t, show), pi)
+                  } catch (e: SecurityException) {
                       am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
-                  } else {
-                      am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
                   }
+                  p.edit().putLong(Prefs.NEXT_AT, t).apply()
               }
 
               /** Marks a message as due and asks the accessibility service to send it. */
@@ -652,17 +734,17 @@ jobs:
                   Scheduler.schedule(c)
               }
           }
-          END_OF_FILE_5
+          END_OF_FILE_6
           mkdir -p "app/src/main/res/values"
-          cat > 'app/src/main/res/values/strings.xml' <<'END_OF_FILE_6'
+          cat > 'app/src/main/res/values/strings.xml' <<'END_OF_FILE_7'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">অটো মেসেজ</string>
               <string name="acc_desc">নির্ধারিত সময়ে IMO খুলে আপনার লেখা মেসেজ নিজে নিজে পাঠিয়ে দেয়। এটা শুধু IMO-তে কাজ করে, অন্য কিছু পড়ে না বা কোথাও পাঠায় না।</string>
           </resources>
-          END_OF_FILE_6
+          END_OF_FILE_7
           mkdir -p "app/src/main/res/xml"
-          cat > 'app/src/main/res/xml/accessibility_config.xml' <<'END_OF_FILE_7'
+          cat > 'app/src/main/res/xml/accessibility_config.xml' <<'END_OF_FILE_8'
           <?xml version="1.0" encoding="utf-8"?>
           <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
               android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
@@ -672,22 +754,22 @@ jobs:
               android:canPerformGestures="false"
               android:notificationTimeout="300"
               android:description="@string/acc_desc" />
-          END_OF_FILE_7
+          END_OF_FILE_8
           mkdir -p "."
-          cat > 'build.gradle.kts' <<'END_OF_FILE_8'
+          cat > 'build.gradle.kts' <<'END_OF_FILE_9'
           plugins {
               id("com.android.application") version "8.5.2" apply false
               id("org.jetbrains.kotlin.android") version "1.9.24" apply false
           }
-          END_OF_FILE_8
+          END_OF_FILE_9
           mkdir -p "."
-          cat > 'gradle.properties' <<'END_OF_FILE_9'
+          cat > 'gradle.properties' <<'END_OF_FILE_10'
           org.gradle.jvmargs=-Xmx2g
           android.useAndroidX=true
           kotlin.code.style=official
-          END_OF_FILE_9
+          END_OF_FILE_10
           mkdir -p "."
-          cat > 'settings.gradle.kts' <<'END_OF_FILE_10'
+          cat > 'settings.gradle.kts' <<'END_OF_FILE_11'
           pluginManagement {
               repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
@@ -696,7 +778,7 @@ jobs:
           }
           rootProject.name = "AutoMsg"
           include(":app")
-          END_OF_FILE_10
+          END_OF_FILE_11
 
       - uses: actions/setup-java@v4
         with:
